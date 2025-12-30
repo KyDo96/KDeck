@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>App Rút Bài Hoàn Chỉnh</title>
+    <style>
+        :root { --primary: #6366f1; --danger: #ef4444; --bg: #f8fafc; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); margin: 0; padding: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        nav { background: white; display: flex; justify-content: space-around; padding: 12px 0; box-shadow: 0 2px 10px rgba(0,0,0,0.1); z-index: 100; }
+        nav button { background: none; border: none; color: #64748b; font-weight: bold; font-size: 14px; padding: 8px; cursor: pointer; }
+        nav button.active { color: var(--primary); border-bottom: 2px solid var(--primary); }
+        .page { display: none; flex: 1; flex-direction: column; padding: 15px; overflow-y: auto; text-align: center; }
+        .page.active { display: flex; }
+        
+        .deck-selector { margin-bottom: 15px; padding: 12px; border-radius: 10px; border: 1px solid #ddd; width: 100%; font-size: 16px; background: white; }
+
+        /* Lá bài */
+        .card-container { perspective: 1000px; width: 220px; height: 310px; margin: 20px auto; cursor: pointer; }
+        .card { width: 100%; height: 100%; position: relative; transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1); transform-style: preserve-3d; }
+        .card.flipped { transform: rotateY(180deg); }
+        .card-face { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; border-radius: 15px; display: flex; align-items: center; justify-content: center; background: white; border: 2px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .card-back { background: #1e293b; color: white; transform: rotateY(0deg); }
+        .card-front { transform: rotateY(180deg); background: white; }
+        img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+
+        .btn-main { background: var(--primary); color: white; padding: 16px; border: none; border-radius: 12px; font-size: 18px; font-weight: bold; margin: 10px 0; width: 100%; cursor: pointer; }
+        .btn-main:active { transform: scale(0.98); opacity: 0.9; }
+        .input-group { background: white; padding: 12px; border-radius: 10px; margin-bottom: 10px; text-align: left; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        label { font-size: 12px; font-weight: bold; color: #64748b; display: block; margin-bottom: 5px; }
+        .status-text { color: #64748b; font-size: 13px; margin: 5px 0; }
+        
+        /* Hiệu ứng rung khi nhấn nút */
+        @keyframes shake { 0% { transform: translateX(0); } 25% { transform: translateX(5px); } 50% { transform: translateX(-5px); } 75% { transform: translateX(5px); } 100% { transform: translateX(0); } }
+        .shaking { animation: shake 0.2s ease-in-out; }
+    </style>
+
+    <link rel="manifest" href="manifest.json">
+
+<script>
+  if ('service-worker' in navigator) {
+    navigator.serviceWorker.register('sw.js')
+      .then(() => console.log("PWA đã sẵn sàng!"));
+  }
+</script>
+</head>
+<body>
+
+    <nav>
+        <button id="navPlay" class="active" onclick="showPage('play')">CHƠI BÀI</button>
+        <button id="navManage" onclick="showPage('manage')">THÊM BÀI</button>
+        <button id="navDecks" onclick="showPage('decks')">BỘ BÀI</button>
+    </nav>
+
+    <div id="pagePlay" class="page active">
+        <select id="playDeckSelect" class="deck-selector" onchange="resetCurrentDeck()"></select>
+        <div class="card-container" onclick="handleFlip()">
+            <div id="mainCard" class="card">
+                <div class="card-face card-back" id="backView">
+                    <div style="text-align:center"><span style="font-size:50px">🎴</span><br>Chạm để lật bài</div>
+                </div>
+                <div class="card-face card-front" id="frontView">
+                    </div>
+            </div>
+        </div>
+        <button class="btn-main" onclick="drawCard()">XÁO & RÚT BÀI MỚI</button>
+        <p class="status-text" id="playStatus">Đang tải dữ liệu...</p>
+    </div>
+
+    <div id="pageManage" class="page">
+        <div class="input-group">
+            <label>CHỌN BỘ BÀI:</label>
+            <select id="addCardDeckSelect" class="deck-selector"></select>
+        </div>
+        <div class="input-group"><label>MẶT TRƯỚC (Bắt buộc):</label><input type="file" id="frontInput" accept="image/*"></div>
+        <div class="input-group"><label>MẶT SAU (Tùy chọn):</label><input type="file" id="backInput" accept="image/*"></div>
+        <button id="saveBtn" class="btn-main" onclick="addCard()">LƯU LÁ BÀI</button>
+    </div>
+
+    <div id="pageDecks" class="page">
+        <div class="input-group">
+            <label>TÊN BỘ BÀI MỚI:</label>
+            <input type="text" id="newDeckName" placeholder="Ví dụ: Tarot, Tiếng Anh..." style="width:100%; padding:10px; border:1px solid #ddd; border-radius:8px; box-sizing: border-box;">
+        </div>
+        <button class="btn-main" style="background:#10b981" onclick="createNewDeck()">+ TẠO BỘ BÀI MỚI</button>
+        <div id="deckListDisplay" style="margin-top:20px;"></div>
+        <button onclick="deleteAllData()" style="color:var(--danger); background:none; border:none; text-decoration:underline; margin-top:30px; cursor:pointer;">Xóa sạch toàn bộ dữ liệu</button>
+    </div>
+
+  <audio id="flipSound" preload="auto">
+    <source src="flipcard.mp3" type="audio/mpeg">
+</audio>
+
+    <script>
+        // --- KHỞI TẠO DỮ LIỆU ---
+        let allDecks = JSON.parse(localStorage.getItem('multiDecks')) || { "Bộ bài mặc định": [] };
+        let currentDrawPile = [];
+        const flipSound = document.getElementById('flipSound');
+
+        // --- CÁC HÀM XỬ LÝ GIAO DIỆN ---
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+            document.getElementById('page' + pageId.charAt(0).toUpperCase() + pageId.slice(1)).classList.add('active');
+            document.getElementById('nav' + pageId.charAt(0).toUpperCase() + pageId.slice(1)).classList.add('active');
+            updateSelectors();
+        }
+
+        function updateSelectors() {
+            const playSelect = document.getElementById('playDeckSelect');
+            const addSelect = document.getElementById('addCardDeckSelect');
+            const deckDisplay = document.getElementById('deckListDisplay');
+            
+            const keys = Object.keys(allDecks);
+            const options = keys.map(name => `<option value="${name}">${name} (${allDecks[name].length} lá)</option>`).join('');
+            
+            if(playSelect) playSelect.innerHTML = options;
+            if(addSelect) addSelect.innerHTML = options;
+
+            if(deckDisplay) {
+                deckDisplay.innerHTML = keys.map(name => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; background:white; padding:12px; margin-bottom:8px; border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,0.1)">
+                        <span style="font-weight:500">${name} (${allDecks[name].length} lá)</span>
+                        ${name !== "Bộ bài mặc định" ? `<button onclick="deleteDeck('${name}')" style="color:red; border:none; background:none; font-weight:bold; cursor:pointer;">Xóa</button>` : ''}
+                    </div>
+                `).join('');
+            }
+        }
+
+        // --- QUẢN LÝ BỘ BÀI ---
+        function createNewDeck() {
+            const nameInput = document.getElementById('newDeckName');
+            const name = nameInput.value.trim();
+            if (!name) return alert("Vui lòng nhập tên bộ bài!");
+            if (allDecks[name]) return alert("Tên bộ bài này đã tồn tại!");
+            
+            allDecks[name] = [];
+            saveData();
+            nameInput.value = "";
+            updateSelectors();
+            alert("Đã tạo bộ bài thành công!");
+        }
+
+        function deleteDeck(name) {
+            if (confirm(`Bạn có chắc muốn xóa bộ bài "${name}"? Toàn bộ lá bài bên trong sẽ mất.`)) {
+                delete allDecks[name];
+                saveData();
+                updateSelectors();
+            }
+        }
+
+        // --- XỬ LÝ RÚT BÀI ---
+        function resetCurrentDeck() {
+            currentDrawPile = [];
+            document.getElementById('playStatus').innerText = "Đã đổi bộ bài. Nhấn Rút bài để bắt đầu.";
+            document.getElementById('mainCard').classList.remove('flipped');
+        }
+
+       function drawCard() {
+        const deckName = document.getElementById('playDeckSelect').value;
+        const sourceDeck = allDecks[deckName];
+
+        if (!sourceDeck || sourceDeck.length === 0) return alert("Bộ bài trống!");
+
+        const cardEl = document.getElementById('mainCard');
+        
+        // Bước 1: Luôn úp bài về mặt sau trước
+        cardEl.classList.remove('flipped');
+
+        setTimeout(() => {
+            if (currentDrawPile.length === 0) {
+                currentDrawPile = [...sourceDeck].sort(() => Math.random() - 0.5);
+            }
+
+            const card = currentDrawPile.pop();
+            document.getElementById('frontView').innerHTML = `<img src="${card.front}">`;
+            
+            if (card.back) {
+                document.getElementById('backView').innerHTML = `<img src="${card.back}">`;
+            } else {
+                document.getElementById('backView').innerHTML = `<div style="text-align:center"><span style="font-size:50px">🎴</span><br>Chạm để lật bài</div>`;
+            }
+
+            document.getElementById('playStatus').innerText = `Bộ: ${deckName} | Còn lại: ${currentDrawPile.length} lá`;
+        }, 300); // Đợi 0.3s cho bài úp xong mới đổi hình bên trong
+    }
+
+function handleFlip() {
+        const cardEl = document.getElementById('mainCard');
+        const flipSound = document.getElementById('flipSound');
+        
+        if(flipSound) {
+            flipSound.currentTime = 0; 
+            flipSound.play().catch(e => console.log("Chạm vào màn hình để kích hoạt âm thanh"));
+        }
+        cardEl.classList.toggle('flipped');
+    }
+
+        // --- THÊM BÀI VÀ NÉN ẢNH ---
+        async function compressImage(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.src = e.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const MAX_WIDTH = 500;
+                        const scale = MAX_WIDTH / img.width;
+                        canvas.width = MAX_WIDTH;
+                        canvas.height = img.height * scale;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.8));
+                    };
+                };
+            });
+        }
+
+        async function addCard() {
+            const deckName = document.getElementById('addCardDeckSelect').value;
+            const fInput = document.getElementById('frontInput');
+            const bInput = document.getElementById('backInput');
+            const btn = document.getElementById('saveBtn');
+
+            if (!fInput.files[0]) return alert("Bạn chưa chọn ảnh mặt trước!");
+
+            btn.innerText = "Đang nén ảnh...";
+            btn.disabled = true;
+
+            try {
+                const frontBase64 = await compressImage(fInput.files[0]);
+                const backBase64 = bInput.files[0] ? await compressImage(bInput.files[0]) : null;
+
+                allDecks[deckName].push({ front: frontBase64, back: backBase64 });
+                saveData();
+                updateSelectors();
+                
+                alert(`Đã thêm 1 lá vào bộ "${deckName}" thành công!`);
+                fInput.value = ""; bInput.value = "";
+            } catch (e) {
+                alert("Lỗi bộ nhớ đầy hoặc tệp ảnh không hợp lệ.");
+            } finally {
+                btn.innerText = "LƯU LÁ BÀI";
+                btn.disabled = false;
+            }
+        }
+
+        function saveData() { localStorage.setItem('multiDecks', JSON.stringify(allDecks)); }
+        function deleteAllData() { if(confirm("CẢNH BÁO: Xóa toàn bộ dữ liệu của tất cả các bộ bài?")) { localStorage.clear(); location.reload(); } }
+
+        // Khởi tạo ban đầu
+        window.onload = () => {
+            updateSelectors();
+            showPage('play');
+        };
+    </script>
+</body>
+</html>
